@@ -24,10 +24,10 @@ const supabase = createClient(
 const ALGORITHM = 'aes-256-gcm';
 
 // Older builds ignore lock and removal time and can show the provider login.
-// Arabic IPTV enforces them from 2.5.16. Bebz TV enforces them from 2.4.4.
+// Arabic IPTV enforces them from 2.5.16. Bebz TV enforces them from 2.5.1.
 function minPlaylistLockBuild(appId) {
   if (appId === 'arabic_iptv') return [2, 5, 16];
-  return [2, 4, 4];
+  return [2, 5, 1];
 }
 
 function parseAppBuild(value) {
@@ -163,7 +163,7 @@ export default async function handler(req, res) {
         : 'This TV has not reported a version yet.';
       const need = (app_id === 'arabic_iptv')
         ? 'Arabic IPTV 2.5.16 or newer'
-        : 'Bebz TV 2.4.4 or newer';
+        : 'Bebz TV 2.5.1 or newer';
       return res.status(409).json({
         error: shown + ' A playlist password or removal time requires ' + need + '. Open the updated app once on that TV, then try again.'
       });
