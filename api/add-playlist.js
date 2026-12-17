@@ -23,6 +23,32 @@ const supabase = createClient(
 
 const ALGORITHM = 'aes-256-gcm';
 
+// Lock and custom expiry are enforced by the TV starting at 2.5.16.
+// Older builds ignore those fields and can show the provider login.
+const MIN_PLAYLIST_LOCK_BUILD = [2, 5, 16];
+
+function parseAppBuild(value) {
+  if (typeof value !== 'string') return null;
+  const parts = value.trim().split('.');
+  if (parts.length < 3) return null;
+  const nums = [];
+  for (let i = 0; i < 3; i++) {
+    if (!/^\d+$/.test(parts[i])) return null;
+    nums.push(Number(parts[i]));
+  }
+  return nums;
+}
+
+function buildSupportsPlaylistLock(value) {
+  const nums = parseAppBuild(value);
+  if (!nums) return false;
+  for (let i = 0; i < 3; i++) {
+    if (nums[i] > MIN_PLAYLIST_LOCK_BUILD[i]) return true;
+    if (nums[i] < MIN_PLAYLIST_LOCK_BUILD[i]) return false;
+  }
+  return true;
+}
+
 function encrypt(text) {
   if (!text) return '';
   const key = Buffer.from(process.env.PLAYLIST_ENCRYPTION_KEY, 'hex');
@@ -117,6 +143,25 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Removal time must be YYYY-MM-DDTHH:MM.' });
       }
       deleteOn = `${match[1]}T${match[2]}:${match[3]}`;
+    }
+    if (lock || deleteOn) {
+      const { data: buildRows, error: buildError } = await supabase
+        .from('devices_arabic')
+        .select('build')
+        .eq('device_id', device_id)
+        .limit(1);
+      if (buildError) {
+        return res.status(500).json({ error: buildError.message });
+      }
+      const recorded = buildRows && buildRows[0] ? buildRows[0].build : '';
+      if (!buildSupportsPlaylistLock(recorded)) {
+        const shown = recorded
+          ? `This TV last reported version ${recorded}.`
+          : 'This TV has not reported a version yet.';
+        return res.status(409).json({
+          error: shown + ' A playlist password or removal time requires Arabic IPTV 2.5.16 or newer. Open the updated app once on that TV, then try again.'
+        });
+      }
     }
     payload.lock_password = lock ? encrypt(lock) : '';
     payload.delete_on = deleteOn;
