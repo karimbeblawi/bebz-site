@@ -39,7 +39,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { device_id, playlist_name, playlist_url, username, password, app_id } = req.body;
+  const { device_id, playlist_name, playlist_url, username, password, app_id, lock_password, delete_on } = req.body;
 
   if (!device_id || !playlist_url) {
     return res.status(400).json({ error: 'Missing required fields' });
@@ -96,13 +96,45 @@ export default async function handler(req, res) {
     ...(app_id ? { app_id } : {})
   };
 
+  // Arabic only. expires_at stays the 10-minute handoff TTL.
+  // lock_password is the TV lock. delete_on is the TV-local removal
+  // moment YYYY-MM-DDTHH:MM. The server does not compare it to now,
+  // because it does not know the TV's time zone.
+  if (app_id === 'arabic_iptv') {
+    const lock = typeof lock_password === 'string' ? lock_password : '';
+    if (lock.length > 64) {
+      return res.status(400).json({ error: 'Playlist password must be 64 characters or less.' });
+    }
+    let deleteOn = '';
+    if (delete_on) {
+      const match = typeof delete_on === 'string'
+        ? delete_on.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/)
+        : null;
+      const hh = match ? Number(match[2]) : 99;
+      const mm = match ? Number(match[3]) : 99;
+      const parsed = match ? new Date(`${match[1]}T${match[2]}:${match[3]}:00`) : new Date('');
+      if (!match || hh > 23 || mm > 59 || Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: 'Removal time must be YYYY-MM-DDTHH:MM.' });
+      }
+      deleteOn = `${match[1]}T${match[2]}:${match[3]}`;
+    }
+    payload.lock_password = lock ? encrypt(lock) : '';
+    payload.delete_on = deleteOn;
+  }
+
   const { data, error } = await supabase
     .from(linksTable)
     .insert([payload])
     .select('id');
 
   if (error) {
-    return res.status(500).json({ error: error.message });
+    const msg = error.message || 'Insert failed';
+    if (/lock_password|delete_on/i.test(msg)) {
+      return res.status(500).json({
+        error: 'Playlist lock columns are missing in Supabase. Run sql/device_links_arabic_playlist_lock.sql, then try again. ' + msg
+      });
+    }
+    return res.status(500).json({ error: msg });
   }
 
   return res.status(200).json({ id: data[0].id });

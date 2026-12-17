@@ -71,13 +71,30 @@ export default async function handler(req, res) {
     console.error('device_presence upsert:', presenceResult.error.message);
   }
   const linksTable = (app_id === 'arabic_iptv') ? 'device_links_arabic' : 'device_links';
-  const { data, error } = await supabase
+  const arabic = app_id === 'arabic_iptv';
+  const baseCols = 'id, device_id, playlist_name, playlist_url, username, password';
+  const cols = arabic ? baseCols + ', lock_password, delete_on' : baseCols;
+  let { data, error } = await supabase
     .from(linksTable)
-    .select('id, device_id, playlist_name, playlist_url, username, password')
+    .select(cols)
     .eq('device_id', device_id)
     .eq('consumed', false)
     .order('id', { ascending: false })
     .limit(1);
+  if (error && arabic) {
+    const retry = await supabase
+      .from(linksTable)
+      .select(baseCols)
+      .eq('device_id', device_id)
+      .eq('consumed', false)
+      .order('id', { ascending: false })
+      .limit(1);
+    if (!retry.error) {
+      console.error('get-playlist lock columns missing:', error.message);
+      data = retry.data;
+      error = null;
+    }
+  }
   if (error) {
     return res.status(500).json({ error: error.message });
   }
@@ -90,5 +107,9 @@ export default async function handler(req, res) {
   link.playlist_url  = decrypt(link.playlist_url);
   link.username      = decrypt(link.username);
   link.password      = decrypt(link.password);
+  if (arabic && Object.prototype.hasOwnProperty.call(link, 'lock_password')) {
+    link.lock_password = decrypt(link.lock_password);
+    link.delete_on = link.delete_on || '';
+  }
   return res.status(200).json({ found: true, link });
 }
