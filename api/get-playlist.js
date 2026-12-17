@@ -71,9 +71,8 @@ export default async function handler(req, res) {
     console.error('device_presence upsert:', presenceResult.error.message);
   }
   const linksTable = (app_id === 'arabic_iptv') ? 'device_links_arabic' : 'device_links';
-  const arabic = app_id === 'arabic_iptv';
   const baseCols = 'id, device_id, playlist_name, playlist_url, username, password';
-  const cols = arabic ? baseCols + ', lock_password, delete_on' : baseCols;
+  const cols = baseCols + ', lock_password, delete_on';
   let { data, error } = await supabase
     .from(linksTable)
     .select(cols)
@@ -81,7 +80,7 @@ export default async function handler(req, res) {
     .eq('consumed', false)
     .order('id', { ascending: false })
     .limit(1);
-  if (error && arabic) {
+  if (error) {
     const retry = await supabase
       .from(linksTable)
       .select(baseCols)
@@ -107,7 +106,7 @@ export default async function handler(req, res) {
   link.playlist_url  = decrypt(link.playlist_url);
   link.username      = decrypt(link.username);
   link.password      = decrypt(link.password);
-  if (arabic && Object.prototype.hasOwnProperty.call(link, 'lock_password')) {
+  if (Object.prototype.hasOwnProperty.call(link, 'lock_password')) {
     link.lock_password = decrypt(link.lock_password);
     link.delete_on = link.delete_on || '';
   }

@@ -23,9 +23,12 @@ const supabase = createClient(
 
 const ALGORITHM = 'aes-256-gcm';
 
-// Lock and custom expiry are enforced by the TV starting at 2.5.16.
-// Older builds ignore those fields and can show the provider login.
-const MIN_PLAYLIST_LOCK_BUILD = [2, 5, 16];
+// Older builds ignore lock and removal time and can show the provider login.
+// Arabic IPTV enforces them from 2.5.16. Bebz TV enforces them from 2.4.4.
+function minPlaylistLockBuild(appId) {
+  if (appId === 'arabic_iptv') return [2, 5, 16];
+  return [2, 4, 4];
+}
 
 function parseAppBuild(value) {
   if (typeof value !== 'string') return null;
@@ -39,12 +42,13 @@ function parseAppBuild(value) {
   return nums;
 }
 
-function buildSupportsPlaylistLock(value) {
+function buildSupportsPlaylistLock(value, appId) {
   const nums = parseAppBuild(value);
+  const min = minPlaylistLockBuild(appId);
   if (!nums) return false;
   for (let i = 0; i < 3; i++) {
-    if (nums[i] > MIN_PLAYLIST_LOCK_BUILD[i]) return true;
-    if (nums[i] < MIN_PLAYLIST_LOCK_BUILD[i]) return false;
+    if (nums[i] > min[i]) return true;
+    if (nums[i] < min[i]) return false;
   }
   return true;
 }
@@ -122,46 +126,47 @@ export default async function handler(req, res) {
     ...(app_id ? { app_id } : {})
   };
 
-  // Arabic only. expires_at stays the 10-minute handoff TTL.
+  // expires_at stays the 10-minute handoff TTL.
   // lock_password is the TV lock. delete_on is the TV-local removal
   // moment YYYY-MM-DDTHH:MM. The server does not compare it to now,
   // because it does not know the TV's time zone.
-  if (app_id === 'arabic_iptv') {
-    const lock = typeof lock_password === 'string' ? lock_password : '';
-    if (lock.length > 64) {
-      return res.status(400).json({ error: 'Playlist password must be 64 characters or less.' });
+  const lock = typeof lock_password === 'string' ? lock_password : '';
+  if (lock.length > 64) {
+    return res.status(400).json({ error: 'Playlist password must be 64 characters or less.' });
+  }
+  let deleteOn = '';
+  if (delete_on) {
+    const match = typeof delete_on === 'string'
+      ? delete_on.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/)
+      : null;
+    const hh = match ? Number(match[2]) : 99;
+    const mm = match ? Number(match[3]) : 99;
+    const parsed = match ? new Date(`${match[1]}T${match[2]}:${match[3]}:00`) : new Date('');
+    if (!match || hh > 23 || mm > 59 || Number.isNaN(parsed.getTime())) {
+      return res.status(400).json({ error: 'Removal time must be YYYY-MM-DDTHH:MM.' });
     }
-    let deleteOn = '';
-    if (delete_on) {
-      const match = typeof delete_on === 'string'
-        ? delete_on.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/)
-        : null;
-      const hh = match ? Number(match[2]) : 99;
-      const mm = match ? Number(match[3]) : 99;
-      const parsed = match ? new Date(`${match[1]}T${match[2]}:${match[3]}:00`) : new Date('');
-      if (!match || hh > 23 || mm > 59 || Number.isNaN(parsed.getTime())) {
-        return res.status(400).json({ error: 'Removal time must be YYYY-MM-DDTHH:MM.' });
-      }
-      deleteOn = `${match[1]}T${match[2]}:${match[3]}`;
+    deleteOn = `${match[1]}T${match[2]}:${match[3]}`;
+  }
+  if (lock || deleteOn) {
+    const { data: buildRows, error: buildError } = await supabase
+      .from(devicesTable)
+      .select('build')
+      .eq('device_id', device_id)
+      .limit(1);
+    if (buildError) {
+      return res.status(500).json({ error: buildError.message });
     }
-    if (lock || deleteOn) {
-      const { data: buildRows, error: buildError } = await supabase
-        .from('devices_arabic')
-        .select('build')
-        .eq('device_id', device_id)
-        .limit(1);
-      if (buildError) {
-        return res.status(500).json({ error: buildError.message });
-      }
-      const recorded = buildRows && buildRows[0] ? buildRows[0].build : '';
-      if (!buildSupportsPlaylistLock(recorded)) {
-        const shown = recorded
-          ? `This TV last reported version ${recorded}.`
-          : 'This TV has not reported a version yet.';
-        return res.status(409).json({
-          error: shown + ' A playlist password or removal time requires Arabic IPTV 2.5.16 or newer. Open the updated app once on that TV, then try again.'
-        });
-      }
+    const recorded = buildRows && buildRows[0] ? buildRows[0].build : '';
+    if (!buildSupportsPlaylistLock(recorded, app_id)) {
+      const shown = recorded
+        ? `This TV last reported version ${recorded}.`
+        : 'This TV has not reported a version yet.';
+      const need = (app_id === 'arabic_iptv')
+        ? 'Arabic IPTV 2.5.16 or newer'
+        : 'Bebz TV 2.4.4 or newer';
+      return res.status(409).json({
+        error: shown + ' A playlist password or removal time requires ' + need + '. Open the updated app once on that TV, then try again.'
+      });
     }
     payload.lock_password = lock ? encrypt(lock) : '';
     payload.delete_on = deleteOn;
@@ -175,8 +180,11 @@ export default async function handler(req, res) {
   if (error) {
     const msg = error.message || 'Insert failed';
     if (/lock_password|delete_on/i.test(msg)) {
+      const sqlFile = (app_id === 'arabic_iptv')
+        ? 'sql/device_links_arabic_playlist_lock.sql'
+        : 'sql/device_links_playlist_lock.sql';
       return res.status(500).json({
-        error: 'Playlist lock columns are missing in Supabase. Run sql/device_links_arabic_playlist_lock.sql, then try again. ' + msg
+        error: 'Playlist lock columns are missing in Supabase. Run ' + sqlFile + ', then try again. ' + msg
       });
     }
     return res.status(500).json({ error: msg });
