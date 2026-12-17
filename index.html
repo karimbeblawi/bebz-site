@@ -785,6 +785,38 @@
       </span>
     </div>
 
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);">
+      <div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;">
+        <input type="checkbox" id="chkLockPlaylist" style="width:16px;height:16px;margin-top:3px;flex-shrink:0;accent-color:var(--accent);cursor:pointer;" onchange="toggleLockPlaylistFields()" />
+        <label for="chkLockPlaylist" style="font-size:13px;color:var(--text);cursor:pointer;line-height:1.5;">Password protect this playlist on the TV</label>
+      </div>
+      <div id="lockPlaylistWrap" class="hidden">
+        <label class="field-label" for="lock_password">Playlist password</label>
+        <div style="position:relative;">
+          <input id="lock_password" type="password" autocomplete="new-password" placeholder="Required to edit this playlist on the TV" style="width:100%;box-sizing:border-box;padding-right:44px;" />
+          <span onclick="togglePasswordVisibility('lock_password','eyeIconLock')" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;line-height:0;color:var(--muted);pointer-events:all;width:28px;height:28px;display:flex;align-items:center;justify-content:flex-end;" title="Show/hide password">
+            <svg id="eyeIconLock" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+        </div>
+        <label class="field-label" for="lock_password2">Confirm playlist password</label>
+        <div style="position:relative;">
+          <input id="lock_password2" type="password" autocomplete="new-password" placeholder="Re-enter the playlist password" style="width:100%;box-sizing:border-box;padding-right:44px;" />
+          <span onclick="togglePasswordVisibility('lock_password2','eyeIconLock2')" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;line-height:0;color:var(--muted);pointer-events:all;width:28px;height:28px;display:flex;align-items:center;justify-content:flex-end;" title="Show/hide password">
+            <svg id="eyeIconLock2" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+        </div>
+      </div>
+      <div style="display:flex;align-items:flex-start;gap:10px;margin:12px 0 10px;">
+        <input type="checkbox" id="chkCustomExpiry" style="width:16px;height:16px;margin-top:3px;flex-shrink:0;accent-color:var(--accent);cursor:pointer;" onchange="toggleCustomExpiryFields()" />
+        <label for="chkCustomExpiry" style="font-size:13px;color:var(--text);cursor:pointer;line-height:1.5;">Remove this playlist from the TV at a date and time</label>
+      </div>
+      <div id="customExpiryWrap" class="hidden">
+        <label class="field-label" for="delete_on">Removal date and time</label>
+        <input id="delete_on" type="datetime-local" />
+      </div>
+      <div class="small-note">The playlist password is separate from the provider password above. On the TV it is required only to edit this playlist. Activating or deleting it does not ask for the password. The date and time are the TV's local time. If that moment has already passed, the TV will not activate the playlist. Otherwise the TV deletes it then. This does not change the expiry date from your provider. A password or a removal time can be sent only to Bebz TV 2.4.4 or newer. Open the app once on that TV after updating so the version is recorded.</div>
+    </div>
+
     <button id="btnAddPlaylist">Add Playlist</button>
     <button id="btnBackToDashboardB" class="secondary">← Back</button>
 
@@ -1095,9 +1127,34 @@
   }
 
   // ── Password visibility toggle ──
-  function togglePasswordVisibility() {
-    var input = document.getElementById('password');
-    var icon = document.getElementById('eyeIcon');
+  function toggleLockPlaylistFields() {
+    const on = document.getElementById('chkLockPlaylist').checked;
+    document.getElementById('lockPlaylistWrap').classList.toggle('hidden', !on);
+    if (!on) {
+      document.getElementById('lock_password').value = '';
+      document.getElementById('lock_password2').value = '';
+      hidePasswordField('lock_password', 'eyeIconLock');
+      hidePasswordField('lock_password2', 'eyeIconLock2');
+    }
+  }
+
+  function toggleCustomExpiryFields() {
+    const on = document.getElementById('chkCustomExpiry').checked;
+    document.getElementById('customExpiryWrap').classList.toggle('hidden', !on);
+    if (!on) document.getElementById('delete_on').value = '';
+  }
+
+  function hidePasswordField(inputId, iconId) {
+    var input = document.getElementById(inputId);
+    var icon = document.getElementById(iconId);
+    if (!input || !icon) return;
+    input.type = 'password';
+    icon.innerHTML = '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+  }
+
+  function togglePasswordVisibility(inputId, iconId) {
+    var input = document.getElementById(inputId || 'password');
+    var icon = document.getElementById(iconId || 'eyeIcon');
     if (input.type === 'password') {
       input.type = 'text';
       icon.innerHTML = '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>';
@@ -1120,6 +1177,18 @@
     if (!url.startsWith('http://') && !url.startsWith('https://')) { setMsg('URL must start with http:// or https://', 'error'); return; }
     if (!isM3u && (!username || !password)) { setMsg('Portal URL, Username, and Password are required.', 'error'); return; }
 
+    const lockOn = document.getElementById('chkLockPlaylist').checked;
+    const lockPassword = document.getElementById('lock_password').value;
+    const lockPassword2 = document.getElementById('lock_password2').value;
+    const expiryOn = document.getElementById('chkCustomExpiry').checked;
+    const deleteOn = document.getElementById('delete_on').value;
+    if (lockOn) {
+      if (!lockPassword) { setMsg('Enter a playlist password.', 'error'); return; }
+      if (lockPassword !== lockPassword2) { setMsg('Playlist passwords do not match.', 'error'); return; }
+      if (lockPassword.length > 64) { setMsg('Playlist password must be 64 characters or less.', 'error'); return; }
+    }
+    if (expiryOn && !deleteOn) { setMsg('Choose a removal date and time.', 'error'); return; }
+
     const expires = new Date();
     expires.setMinutes(expires.getMinutes() + 10);
 
@@ -1129,6 +1198,8 @@
       playlist_url:  url,
       username:      isM3u ? '' : username,
       password:      isM3u ? '' : password,
+      lock_password: lockOn ? lockPassword : '',
+      delete_on:     expiryOn ? deleteOn : '',
       consumed:      false,
       expires_at:    expires.toISOString(),
       app_id:        APP_ID,
@@ -1149,6 +1220,10 @@
     ['playlist_name','username','password'].forEach(function(id) {
       document.getElementById(id).value = '';
     });
+    document.getElementById('chkLockPlaylist').checked = false;
+    document.getElementById('chkCustomExpiry').checked = false;
+    toggleLockPlaylistFields();
+    toggleCustomExpiryFields();
     document.getElementById('playlist_url').value = 'http://';
     document.getElementById('device_id_playlist').value = currentDeviceId;
 
